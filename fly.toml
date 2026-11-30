@@ -23,3 +23,14 @@ primary_region = 'lhr'
   memory = '1gb'
   cpu_kind = 'shared'
   cpus = 1
+
+# Optional, recommended: keep accounts and balances across deploys. Without a
+# volume the database is wiped on every deploy. Run once:
+#   fly scale count 1
+#   fly volumes create revisionhelper_data -r lhr -n 1
+# then uncomment these lines and run `fly deploy`:
+# [mounts]
+#   source = 'revisionhelper_data'
+#   destination = '/data'
+# [env]
+#   DATA_DIR = '/data'

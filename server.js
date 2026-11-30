@@ -19,6 +19,7 @@ const { baremuxPath } = require("@mercuryworkshop/bare-mux/node");
 const { libcurlPath } = require("@mercuryworkshop/libcurl-transport");
 const { startWarp, stopWarp, getRoute, getEgress } = require("./warp");
 const { makeTCPSocket } = require("./wisp-socks");
+const flyHome = require("./fly-primary");
 const { createAccounts } = require("./accounts");
 
 const PORT = parseInt(process.env.PORT, 10) || 8080;
@@ -98,6 +99,10 @@ function precompressed(mount, dir, options) {
   };
 }
 
+// On Fly.io, send account requests to the one machine that holds the
+// database (see fly-primary.js).
+app.use(flyHome.middleware);
+
 // Accounts, data balances, top-up codes, saved sign-ins (see accounts.js).
 const accounts = createAccounts();
 // Stripe signs the exact bytes it sends, so the webhook needs the raw body.
@@ -158,7 +163,7 @@ app.get("/psl.dat", (req, res) => {
 
 // Render's health check.
 app.get("/healthz", (req, res) => res.type("text").send("ok"));
-app.get("/egress", (req, res) => res.set("Cache-Control", "no-store").json(getEgress()));
+app.get("/egress", (req, res) => res.set("Cache-Control", "no-store").json({ ...getEgress(), fly: flyHome.info() || undefined }));
 
 // A proxied URL only reaches the server when the service worker didn't handle
 // it (not in control yet). Never answer with the app itself, or the browser UI
@@ -179,6 +184,7 @@ const TCPSocket = warpEnabled ? makeTCPSocket(getRoute, wisp.options) : undefine
 
 server.on("upgrade", (req, socket, head) => {
   if (!req.url.endsWith("/wisp/")) return socket.end();
+  if (flyHome.replayUpgrade(req, socket)) return;
   // Only signed-in accounts with data left may proxy; their traffic is metered.
   if (!accounts.admitWisp(req, socket)) return;
   wisp.routeRequest(req, socket, head, { TCPSocket });

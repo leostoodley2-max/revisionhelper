@@ -411,21 +411,24 @@ const tests = {
     await loadTestPage(page, url);
     const frame = page.frames().find((f) => f.url().includes(codec.encode(url)));
     const probe = () => frame.evaluate(async () => {
-      const r = await fetch("https://googleads.g.doubleclick.net/pagead/id?orbit-test=" + Math.random());
-      return r.status;
+      // The real server may answer anything (or be unreachable); the data
+      // saver's stand-in is marked.
+      try {
+        const r = await fetch("https://googleads.g.doubleclick.net/pagead/id?orbit-test=" + Math.random());
+        return r.headers.get("x-orbit-data-saver") === "blocked" ? "blocked" : "went out";
+      } catch (e) { return "went out"; }
     });
-    assert.equal(await probe(), 204, "blocked by the data saver (on by default)");
+    assert.equal(await probe(), "blocked", "blocked by the data saver (on by default)");
     assert.equal(await page.isChecked("#data-saver"), true);
     // Off: the request goes out (and fails here, as this sandbox has no internet).
     await page.click("#account-chip");
     await page.uncheck("#data-saver");
     await page.waitForTimeout(300);
-    assert.notEqual(await probe(), 204, "not blocked when the data saver is off");
+    assert.equal(await probe(), "went out", "not blocked when the data saver is off");
     await page.check("#data-saver");
     await page.waitForTimeout(300);
-    assert.equal(await probe(), 204, "blocked again");
+    assert.equal(await probe(), "blocked", "blocked again");
     await context.close();
-    for (const key in hits) delete hits[key]; // the asset cache test counts these from zero
   },
 
   async "data: redeeming a code adds data, once"(browser) {
@@ -518,6 +521,7 @@ const tests = {
 
   async "asset cache: reuses long-lived files and game data, never cookie/no-store/per-user ones"(browser) {
     const siteUrl = "http://127.0.0.1:" + site.address().port;
+    for (const key in hits) delete hits[key]; // count from zero, whatever ran before
     const context = await browser.newContext();
     let page = await openApp(context);
     await loadTestPage(page, siteUrl + "/page1");

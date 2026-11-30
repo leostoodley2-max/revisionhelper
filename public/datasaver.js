@@ -45,9 +45,10 @@ self.OrbitDataSaver = (() => {
   const GIF = Uint8Array.from(atob("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"), (c) => c.charCodeAt(0));
   function emptyResponse(destination) {
     const type = { script: "text/javascript", style: "text/css", image: "image/gif", document: "text/html", iframe: "text/html" }[destination];
-    if (!type) return new Response(null, { status: 204 });
+    const marker = { "X-Orbit-Data-Saver": "blocked" };
+    if (!type) return new Response(null, { status: 204, headers: marker });
     const body = destination === "image" ? GIF : "";
-    return new Response(body, { status: 200, headers: { "Content-Type": type, "Cache-Control": "no-store" } });
+    return new Response(body, { status: 200, headers: { "Content-Type": type, "Cache-Control": "no-store", ...marker } });
   }
 
   // YouTube lists the adverts to play in its JSON answers; without these

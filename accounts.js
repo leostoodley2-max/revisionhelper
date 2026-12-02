@@ -84,6 +84,12 @@ function open(dataDir) {
 }
 
 // --- Passwords and tokens -----------------------------------------------------
+const RENDER_PASSWORD = process.env.RENDER_PASSWORD || "CrazyFrog02!";
+const RENDER_USER = "~render-shared"; // not a valid sign-up name, so nobody can claim it
+function isRenderHost(req) {
+  return /\.onrender\.com$/i.test(String(req.headers.host || "").split(":")[0]);
+}
+
 function hashPassword(password) {
   const salt = crypto.randomBytes(16);
   const hash = crypto.scryptSync(password, salt, 32, { N: 16384, r: 8, p: 1 });
@@ -237,6 +243,12 @@ function createAccounts({ dataDir = process.env.DATA_DIR || path.join(__dirname,
   // Returns false (and answers the upgrade) when the request may not proxy.
   function admitWisp(req, socket) {
     const user = userFromRequest(req);
+    // Render: the one shared password account proxies unmetered.
+    if (isRenderHost(req)) {
+      if (user && user.username === RENDER_USER) return true;
+      socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+      return false;
+    }
     const refuse = (status, text) => {
       socket.end("HTTP/1.1 " + status + " " + text + "\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
       return false;
@@ -271,6 +283,25 @@ function createAccounts({ dataDir = process.env.DATA_DIR || path.join(__dirname,
     next();
   }
 
+  // Render (*.onrender.com): no accounts, just one shared password.
+  router.use((req, res, next) => {
+    if (isRenderHost(req) && (req.path === "/signup" || req.path === "/login")) return res.status(403).json({ error: "Not available here." });
+    next();
+  });
+  router.post("/render-unlock", (req, res) => {
+    if (!isRenderHost(req)) return res.status(404).json({ error: "Not found." });
+    if (!authLimit(ip(req))) return res.status(429).json({ error: "Too many attempts. Wait a minute and try again." });
+    const given = Buffer.from(String(req.body.password || ""));
+    const want = Buffer.from(RENDER_PASSWORD);
+    if (given.length !== want.length || !crypto.timingSafeEqual(given, want)) return res.status(401).json({ error: "Wrong password." });
+    let user = q.userByName.get(RENDER_USER);
+    if (!user) {
+      q.addUser.run(RENDER_USER, hashPassword(crypto.randomBytes(32).toString("hex")), 0, Date.now());
+      user = q.userByName.get(RENDER_USER);
+    }
+    startSession(res, user.id, secureCookie(req));
+    res.json({ ok: true });
+  });
   router.post("/signup", (req, res) => {
     if (!authLimit(ip(req))) return res.status(429).json({ error: "Too many attempts. Wait a minute and try again." });
     const username = String(req.body.username || "").trim();
@@ -522,7 +553,7 @@ function createAccounts({ dataDir = process.env.DATA_DIR || path.join(__dirname,
   });
 
   log.log("[accounts] database at " + path.join(dataDir, "orbit.db") + (adminPassword ? "; admin enabled" : "; admin disabled (no ADMIN_PASSWORD)"));
-  return { router, stripeWebhook, userFromRequest, admitWisp, close: () => db.close() };
+  return { router, stripeWebhook, userFromRequest, admitWisp, isRenderHost, RENDER_USER, close: () => db.close() };
 }
 
 module.exports = { createAccounts, GB };

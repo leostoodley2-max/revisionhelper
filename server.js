@@ -120,6 +120,12 @@ const signedInPage = (file) => (req, res) => {
 // sign-in page; anyone else just gets the revision front page.
 app.get("/app", (req, res) => {
   res.setHeader("Cache-Control", "no-store");
+  if (accounts.isRenderHost(req)) {
+    const user = accounts.userFromRequest(req);
+    if (user && user.username === accounts.RENDER_USER) return res.sendFile(path.join(__dirname, "public", "browser.html"));
+    if (/(?:^|;\s*)orbit_gate=1(?:;|$)/.test(req.headers.cookie || "")) return res.sendFile(path.join(__dirname, "public", "render-password.html"));
+    return res.redirect(302, "/");
+  }
   if (accounts.userFromRequest(req)) return res.sendFile(path.join(__dirname, "public", "browser.html"));
   if (/(?:^|;\s*)orbit_gate=1(?:;|$)/.test(req.headers.cookie || "")) return res.sendFile(path.join(__dirname, "public", "signin.html"));
   res.redirect(302, "/");
@@ -129,7 +135,7 @@ app.get(["/admin", "/admin.html"], (req, res) => {
   res.setHeader("Cache-Control", "no-store");
   res.sendFile(path.join(__dirname, "public", "admin.html"));
 });
-app.get(["/browser.html", "/signin.html"], (req, res) => res.redirect(302, "/app"));
+app.get(["/browser.html", "/signin.html", "/render-password.html"], (req, res) => res.redirect(302, "/app"));
 
 // The service worker must never be cached, or updates get stuck.
 app.get("/sw.js", (req, res) => {
